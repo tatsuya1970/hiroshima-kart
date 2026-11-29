@@ -232,6 +232,16 @@ PLATEAU にはどちらの地物もありません。建築物・道路・地形
 
 中央公園の一帯が河川と誤判定される問題（ピースウィングの項）も、この整地で一緒に埋まります。
 
+## 経由地の紹介の看板
+
+経由地（広島駅・銀山町・八丁堀・紙屋町・原爆ドーム前・十日市・寺町・エディオンピースウィング・警察署前・合同庁舎東・白島・二葉の里・広島駅北口の 13 か所）を通ると、写真と短い紹介文を載せた大きな看板が画面の右に 4.5 秒出ます（スマホでは左上に横長で）。地名の帯はこの看板に置き換わります。「路面電車に注意!」や「ファイナルラップ!」などの知らせは、これまでどおり帯で出ます。
+
+- **写真は Wikimedia Commons の自由ライセンスのもの**です（CC0・パブリックドメイン・CC BY・CC BY-SA）。看板の下に撮影者とライセンスを出し、元の写真・撮影者・加工内容は [DATA_LICENSE.md](DATA_LICENSE.md) にまとめてあります。地点名が停留場や通りの名前で、その場所だと確かめられる今の写真が Commons に無い銀山町・合同庁舎東・二葉の里の 3 か所は、このゲームの画面（`?photo=` で撮ったもの）で代えています。
+- 写真は `public/photos/` の 800×450（16:9）の JPEG（13 枚で 1.2MB ほど）。読み込みが終わった後に先に読んでおくので、看板が出たときに写真が空のままにはなりません。
+- 紹介文と写真の対応は `src/places.ts` の `PLACES`（キーは `data/course.json` の経由地の `name`）。紹介文の多くは、この README とコースのデータ（`data/course.json`・`data/rail.json`）、Commons の写真の説明によりますが、原爆ドームが 1945 年 8 月 6 日の原子爆弾で被爆した姿のまま保存されていること、寺町の寺の漢字表記（報専坊。Commons の説明は「Hosenbo」）はそれ以外の一般の情報です。警察署前の広島中央警察署と広島県警察本部は、PLATEAU の建物データの名前（`gml:name`）で位置を確かめました。
+- 広島駅北口と広島駅、警察署前と合同庁舎東は 150m ほどしか離れていないので、速く走ると前の看板が 4.5 秒たつ前に次の看板へ入れ替わります。
+- 写真を差し替えるときは、Commons で自由ライセンスか確かめてから 16:9 に切り抜いて縮め、`PLACES` の `credit` と DATA_LICENSE.md の表を直してください。
+
 ## セットアップ
 
 ```bash
@@ -437,7 +447,9 @@ src/net.ts        オンライン対戦 (サーバー無しの P2P, WebRTC) と�
 src/i18n.ts       日本語 / 英語の切り替え
 src/kart.ts       カート物理・モデル・AI
 src/items.ts      アイテムボックス・コイン・オイル・ボール
-src/hud.ts        HUD・ミニマップ
+src/hud.ts        HUD・ミニマップ・経由地の紹介の看板
+src/places.ts     経由地の紹介の看板の中身 (写真・紹介文・写真のクレジット)
+public/photos/    紹介の看板の写真 (Wikimedia Commons。DATA_LICENSE.md)
 src/audio.ts      WebAudio 効果音
 src/main.ts       シーン構築・レース進行
 ```
@@ -448,5 +460,6 @@ src/main.ts       シーン構築・レース進行
 | --- | --- |
 | ソースコード (`src/`, `tools/`, `index.html`) | MIT — [LICENSE](LICENSE) |
 | 3D 都市データ (`public/data/`, `data/`) | CC BY 4.0 — [DATA_LICENSE.md](DATA_LICENSE.md) |
+| 経由地の紹介の看板の写真 (`public/photos/`) | 写真ごとに CC0・パブリックドメイン・CC BY・CC BY-SA — [DATA_LICENSE.md](DATA_LICENSE.md) |
 
 データの出典は国土交通省「3D都市モデル（Project PLATEAU）広島市（2024年度）」です。加工内容の一覧は [DATA_LICENSE.md](DATA_LICENSE.md) にあります。
