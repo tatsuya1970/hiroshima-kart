@@ -69,9 +69,10 @@ function densify(pts, step = 5) {
   out.push(toXZ(last.lat, last.lon));
   return out;
 }
+// margin は trim_lod2.mjs と同じ幅 (山陽本線は盛土の裾まで、高架の新幹線は列車の幅まで)
 const RAIL_CORRIDORS = [
-  { name: 'jr', index: makeIndex(densify(rail.jr.path)), margin: 11 },
-  { name: 'shinkansen', index: makeIndex(densify(rail.shinkansen.path)), margin: 10 },
+  { name: 'jr', index: makeIndex(densify(rail.jr.path, 1)), margin: 7.1 },
+  { name: 'shinkansen', index: makeIndex(densify(rail.shinkansen.path, 1)), margin: 3.85 },
 ];
 // コース路面の半幅 + 余裕
 const COURSE_MARGIN = course.roadWidth / 2 + 2.5;

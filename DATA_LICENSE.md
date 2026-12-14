@@ -5,7 +5,8 @@
 | 対象 | ライセンス |
 | --- | --- |
 | ソースコード（`src/`, `tools/`, `index.html`, 設定ファイル） | MIT（[LICENSE](LICENSE)） |
-| 3D 都市データ（`public/data/`, `data/`） | CC BY 4.0（下記） |
+| 3D 都市データ（`public/data/`, `data/` の PLATEAU 由来のもの） | CC BY 4.0（下記） |
+| OpenStreetMap 由来のデータ（`data/osm/`, `data/rail.json` の `jr` と `shinkansen`） | ODbL 1.0（下記） |
 | 経由地の紹介の看板の写真（`public/photos/`） | 写真ごとに異なる（下記。CC0・パブリックドメイン・CC BY・CC BY-SA） |
 
 ## 3D 都市データについて
@@ -21,8 +22,8 @@
 
 | ファイル | 元データ | 加工 |
 | --- | --- | --- |
-| `public/data/lod2.bin`, `lod2.json` | 建築物モデル `bldg` (LOD2) | CityGML から頂点・UV を抽出し、テクスチャアトラスの座標系へ変換 |
-| `public/data/lod2_atlas_*.jpg` | 建築物モデル `bldg` (LOD2) のテクスチャ | 1,386 棟分の個別画像を 4096px のアトラス 6 枚へ再配置。航空写真に写らずベタ塗りになっている壁面のみ合成テクスチャへ差し替え |
+| `public/data/lod2.bin`, `lod2.json` | 建築物モデル `bldg` (LOD2) | CityGML から頂点・UV を抽出し、テクスチャアトラスの座標系へ変換。JR・新幹線の線路に掛かる建物を除去 |
+| `public/data/lod2_atlas_*.jpg` | 建築物モデル `bldg` (LOD2) のテクスチャ | 1,490 棟分の個別画像を 4096px のアトラス 6 枚へ再配置。航空写真に写らずベタ塗りになっている壁面のみ合成テクスチャへ差し替え |
 | `public/data/buildings.json` | 建築物モデル `bldg` (LOD1 Solid) | フットプリントと高さを抽出 |
 | `public/data/roads.json` | 交通（道路）モデル `tran` (LOD1) | 道路面ポリゴンを抽出 |
 | `public/data/terrain.bin`, `terrain.json` | 地形モデル `dem` (LOD1 TIN) | 5m グリッドの標高マップへリサンプル |
@@ -30,6 +31,19 @@
 | `public/course.geojson`, `.kml`, `.gpx` | 同上 | 走行線を地図用フォーマットへ書き出し |
 
 CC BY 4.0 は再配布・改変・商用利用を許諾しています。本リポジトリのデータを利用する場合は、上記の出典表示を継承してください。
+
+## OpenStreetMap 由来のデータ
+
+> © OpenStreetMap contributors
+> https://www.openstreetmap.org/copyright
+> ライセンス: Open Data Commons Open Database License (ODbL) 1.0
+
+| ファイル | 使い方 |
+| --- | --- |
+| `data/osm/rail_raw.json` | 山陽本線・山陽新幹線の本線（側線を除く）。Geofabrik の中国地方の地域ファイルから抽出 |
+| `data/rail.json` の `jr` と `shinkansen` | 上の線路から `tools/build_rail.mjs` が作った複線の中心線と橋の区間。高さは PLATEAU の地形モデルを使った計算値 |
+
+`data/rail.json` の路面電車（`tram`）とランドマーク（`landmarks`）は、このリポジトリで置いたものです。
 
 ## 経由地の紹介の看板の写真（Wikimedia Commons）
 
@@ -53,11 +67,12 @@ CC BY 4.0 は再配布・改変・商用利用を許諾しています。本リ�
 
 加工内容: Commons の写真は、どれも 800×450（16:9）に切り抜いて縮め、JPEG で書き出しています（色や中身は変えていません）。切り抜いた写真は元の写真と同じライセンスです。CC BY-SA の写真を使う場合は、同じライセンスで公開してください。
 
-## PLATEAU 由来ではない要素
+## PLATEAU・OpenStreetMap 由来ではない要素
 
 以下はこのリポジトリの独自実装であり、MIT ライセンスの対象です。
 
 - 原爆ドームのモデル（`src/landmarks.ts`）— 実在の位置・向きを参照した独自モデリング
-- 広島電鉄・JR 山陽本線・山陽新幹線の線路と車両（`src/rail.ts`, `data/rail.json`）— 停留場・駅の座標は実在の値、線形は概略値
+- 広島電鉄の軌道（`data/rail.json` の `tram`）— 停留場の座標は概略値で、コースの道の上ではその中央に沿わせています
+- 車両・盛土・高架橋・駅のモデル（`src/rail.ts`）
 - プロシージャルテクスチャ（`src/textures.ts`）
 - カート物理・アイテム・HUD・効果音

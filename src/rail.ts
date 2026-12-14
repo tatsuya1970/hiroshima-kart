@@ -1,7 +1,8 @@
 // 広島の鉄道・軌道 — 実在位置の線路と、実際に走る車両
 //   路面電車: 広島電鉄 本線・横川線 (コース上を走るため接触するとスピン)
-//   JR:       山陽本線 (広島 - 新白島 - 横川) 盛土上、河川は桁橋
-//   新幹線:   山陽新幹線 (広島駅) 高架上
+//   JR:       山陽本線 (広島 - 新白島 - 横川)。広島駅では地上、二葉の里から西は盛土と橋の上
+//   新幹線:   山陽新幹線 (広島駅) 全線が高架。二葉の里で山陽本線の上を越える
+// JR と新幹線の位置・高さは data/rail.json (tools/build_rail.mjs が OpenStreetMap の線路から作る)。
 import * as THREE from 'three';
 import railData from '../data/rail.json';
 import { llToXZ, lerp } from './geo';
@@ -13,10 +14,10 @@ export interface RailPoint { x: number; z: number; y: number; tx: number; tz: nu
 
 type Kind = 'tram' | 'jr' | 'shinkansen';
 
-/** 緯度経度の折れ線を Catmull-Rom で滑らかにして等間隔サンプル */
-function samplePath(pts: { lat: number; lon: number }[], step: number, closed = false): THREE.Vector3[] {
-  const v = pts.map(p => { const [x, z] = llToXZ(p.lat, p.lon); return new THREE.Vector3(x, 0, z); });
-  const curve = new THREE.CatmullRomCurve3(v, closed, 'centripetal', 0.5);
+/** 緯度経度と標高の折れ線を Catmull-Rom で滑らかにして等間隔サンプル */
+function samplePath(pts: { lat: number; lon: number; y: number }[], step: number): THREE.Vector3[] {
+  const v = pts.map(p => { const [x, z] = llToXZ(p.lat, p.lon); return new THREE.Vector3(x, p.y, z); });
+  const curve = new THREE.CatmullRomCurve3(v, false, 'centripetal', 0.5);
   const len = curve.getLength();
   const n = Math.max(2, Math.floor(len / step));
   return curve.getSpacedPoints(n);
@@ -60,7 +61,8 @@ export class RailLine {
   pts: RailPoint[] = [];
   length = 0;
 
-  constructor(kind: Kind, raw: THREE.Vector3[], heightAt: (x: number, z: number, i: number, n: number) => number) {
+  /** heightAt を省くと raw の y をそのまま線路の高さにする (data/rail.json の標高はならし済み) */
+  constructor(kind: Kind, raw: THREE.Vector3[], heightAt?: (x: number, z: number) => number) {
     this.kind = kind;
     const n = raw.length;
     let s = 0;
@@ -70,12 +72,13 @@ export class RailLine {
       let tx = b.x - a.x, tz = b.z - a.z;
       const l = Math.hypot(tx, tz) || 1;
       tx /= l; tz /= l;
-      this.pts.push({ x: p.x, z: p.z, y: heightAt(p.x, p.z, i, n), tx, tz, s });
+      this.pts.push({ x: p.x, z: p.z, y: heightAt ? heightAt(p.x, p.z) : p.y, tx, tz, s });
       if (i < n - 1) s += Math.hypot(raw[i + 1].x - p.x, raw[i + 1].z - p.z);
     }
     this.length = s;
+    if (!heightAt) return;
     // 高さを平滑化 (地形のノイズを消す)
-    const R = this.kind === 'tram' ? 3 : 10;
+    const R = 3;
     const src = this.pts.map(p => p.y);
     for (let i = 0; i < n; i++) {
       let sum = 0, c = 0;
@@ -299,12 +302,9 @@ export function buildRail(terrain: Terrain, track: Track): RailSystem {
     if (nr.dist < 60 && Math.abs(nr.lateral) < track.halfWidth + 6) return track.py[nr.idx] + 0.02;
     return terrain.groundHeight(x, z) + 0.15;
   });
-  // ---- JR: 盛土 ----
-  const jrRaw = samplePath(d.jr.path, 8);
-  const jrLine = new RailLine('jr', jrRaw, (x, z) => Math.max(terrain.groundHeight(x, z), 0.5) + d.jr.embankment);
-  // ---- 新幹線: 高架 ----
-  const skRaw = samplePath(d.shinkansen.path, 8);
-  const skLine = new RailLine('shinkansen', skRaw, (x, z) => Math.max(terrain.groundHeight(x, z), 0.5) + d.shinkansen.viaductHeight);
+  // ---- JR: 地上・盛土・橋 / 新幹線: 高架 ----
+  const jrLine = new RailLine('jr', samplePath(d.jr.path, 8));
+  const skLine = new RailLine('shinkansen', samplePath(d.shinkansen.path, 8));
 
   const ballastTex = makeBallastTexture();
   const concreteTex = makeConcreteTexture();
@@ -316,8 +316,13 @@ export function buildRail(terrain: Terrain, track: Track): RailSystem {
     const nr = track.nearest(x, z);
     return !(Math.abs(nr.lateral) < track.halfWidth + 3 && nr.dist < track.halfWidth + 8);
   };
-  group.add(buildBallastTrack(jrLine, d.jr.trackSpacing, ballastTex, terrain, d.jr.embankment, clearOfCourse));
-  group.add(buildViaduct(skLine, d.shinkansen.trackSpacing, concreteTex, terrain, clearOfCourse));
+  // コースの上を越える所は、橋の区間から外れていても盛土で道をふさがない
+  const overCourse = (p: RailPoint) => !clearOfCourse(p.x, p.z) && p.y > track.py[track.nearest(p.x, p.z).idx] + 2;
+  const jrBridge = (p: RailPoint) => overCourse(p) || (d.jr.bridges as [number, number][]).some(([a, b]) => p.s > a && p.s < b);
+  group.add(buildBallastTrack(jrLine, d.jr.trackSpacing, ballastTex, terrain, jrBridge, clearOfCourse));
+  // 新幹線は山陽本線の上を越えるので、その線路の上にも橋脚を立てない
+  const clearOfJr = (x: number, z: number) => jrLine.nearest(x, z).dist > d.jr.trackSpacing / 2 + 5.5;
+  group.add(buildViaduct(skLine, d.shinkansen.trackSpacing, concreteTex, terrain, (x, z) => clearOfCourse(x, z) && clearOfJr(x, z)));
 
   // ---- 駅・停留場 ----
   for (const st of tramStops) group.add(tramStop(st, tramLine, track));
@@ -392,34 +397,52 @@ function buildTramTrack(line: RailLine, spacing: number): THREE.Group {
   return g;
 }
 
-/** JR: バラスト盛土 + レール。河川は桁橋で渡る。 */
-function buildBallastTrack(line: RailLine, spacing: number, tex: THREE.Texture, terrain: Terrain, emb: number, pierOk: (x: number, z: number) => boolean): THREE.Group {
+/** 川底まで届く橋脚の足元 (水面の上では groundHeight が岸の高さを返すため) */
+const RIVER_BED = -2.5;
+
+/** JR: バラスト + レール。地面より高い所は盛土か擁壁で支え、川と道路は桁橋で渡る。 */
+function buildBallastTrack(line: RailLine, spacing: number, tex: THREE.Texture, terrain: Terrain, isBridge: (p: RailPoint) => boolean, pierOk: (x: number, z: number) => boolean): THREE.Group {
   const g = new THREE.Group();
   const half = spacing / 2;
   const w = half + 2.6;
-  const rawWater = line.pts.map(p => terrain.isWater(p.x, p.z));
-  const water = rawWater.map((_, i) => rawWater[i] || rawWater[i - 1] || rawWater[i + 1] || rawWater[i - 2] || rawWater[i + 2]);
-  const onLand = (i: number) => !water[i];
-  const onWater = (i: number) => water[i];
-  g.add(skirt(line, w, terrain, emb, new THREE.MeshLambertMaterial({ color: 0x6f6a5e }), onLand));
+  const n = line.pts.length;
+  const GIRDER = 1.3;
+  const open = line.pts.map(p => terrain.isWater(p.x, p.z) || isBridge(p));
+  // i 番目の点から次の点までの区間を、桁で渡すか (どちらかの端が橋なら橋)
+  const span = (i: number) => open[i] || open[Math.min(n - 1, i + 1)];
+  const high = line.pts.map(p => p.y - terrain.groundHeight(p.x, p.z) > 2.2);
+  g.add(skirt(line, w, terrain, new THREE.MeshLambertMaterial({ color: 0x6f6a5e }), i => !span(i) && !high[i]));
+  g.add(skirt(line, w, terrain, new THREE.MeshLambertMaterial({ color: 0x97938a }), i => !span(i) && high[i]));
   g.add(strip(line, -w, w, 0.02, new THREE.MeshLambertMaterial({ map: tex })));
-  // 橋 (桁 + 橋脚)
+  // 橋 (桁 + 橋脚 + 橋台)
   const bridgeMat = new THREE.MeshLambertMaterial({ color: 0x8d9298 });
-  g.add(partialStrip(line, -w, w, -1.3, bridgeMat, onWater));
-  for (const side of [1, -1]) g.add(partialVertical(line, side * w, -1.3, 1.3, bridgeMat, onWater));
-  const piers: THREE.Matrix4[] = [];
-  for (let i = 0; i < line.pts.length; i++) {
+  g.add(partialStrip(line, -w, w, -GIRDER, bridgeMat, span));
+  for (const side of [1, -1]) g.add(partialVertical(line, side * w, -GIRDER, GIRDER + 0.5, bridgeMat, span));
+  const piers: THREE.Matrix4[] = [], ends: THREE.Matrix4[] = [];
+  const box = (p: RailPoint, bottom: number, top: number) => new THREE.Matrix4()
+    .makeTranslation(p.x, (bottom + top) / 2, p.z)
+    .multiply(new THREE.Matrix4().makeRotationY(Math.atan2(p.tx, p.tz)))
+    .multiply(new THREE.Matrix4().makeScale(1, Math.max(0.1, top - bottom), 1));
+  for (let i = 0; i < n; i++) {
     const p = line.pts[i];
-    if (!water[i] || p.s % 28 > 0.9 || !pierOk(p.x, p.z)) continue;
-    const ph = p.y - 1.3 + 2.5;
-    piers.push(new THREE.Matrix4()
-      .makeTranslation(p.x, p.y - 1.3 - ph / 2, p.z)
-      .multiply(new THREE.Matrix4().makeRotationY(Math.atan2(p.tx, p.tz)))
-      .multiply(new THREE.Matrix4().makeScale(1, ph / 10, 1)));
+    const here = i < n - 1 && span(i), before = i > 0 && span(i - 1);
+    if (here !== before && i > 0 && i < n - 1) ends.push(box(p, Math.min(terrain.groundHeight(p.x, p.z), p.y) - 1, p.y));
+    if (!here || !before || i % 3 !== 0 || !pierOk(p.x, p.z)) continue;
+    // 道路をまたぐだけの短い橋は、途中に橋脚を立てずに渡す
+    const water = terrain.isWater(p.x, p.z);
+    let a = i, b = i;
+    while (a > 0 && span(a - 1)) a--;
+    while (b < n - 1 && span(b)) b++;
+    if (!water && line.pts[b].s - line.pts[a].s < 60) continue;
+    piers.push(box(p, water ? RIVER_BED : terrain.groundHeight(p.x, p.z) - 0.5, p.y - GIRDER));
   }
-  if (piers.length) {
-    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 10, 2.0), new THREE.MeshLambertMaterial({ color: 0x9aa0a6 }), piers.length);
-    piers.forEach((m, i) => inst.setMatrixAt(i, m));
+  for (const [list, geo, color] of [
+    [piers, new THREE.BoxGeometry(2 * w - 3, 1, 2.0), 0x9aa0a6],
+    [ends, new THREE.BoxGeometry(2 * w, 1, 1.2), 0x97938a],
+  ] as [THREE.Matrix4[], THREE.BoxGeometry, number][]) {
+    if (!list.length) continue;
+    const inst = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color }), list.length);
+    list.forEach((m, i) => inst.setMatrixAt(i, m));
     inst.castShadow = true; inst.receiveShadow = true;
     g.add(inst);
   }
@@ -444,9 +467,10 @@ function buildViaduct(line: RailLine, spacing: number, tex: THREE.Texture, terra
   for (const side of [1, -1]) g.add(vertical(line, side * w, 0.05, 2.0, wallMat));
   const pierMat = new THREE.MeshLambertMaterial({ color: 0xa9aeb4 });
   const piers: THREE.Matrix4[] = [];
-  for (const p of line.pts) {
-    if (p.s % 30 > 0.9 || !pierOk(p.x, p.z)) continue;
-    const ground = Math.max(terrain.groundHeight(p.x, p.z), -1);
+  for (let i = 0; i < line.pts.length; i += 3) {
+    const p = line.pts[i];
+    if (!pierOk(p.x, p.z)) continue;
+    const ground = terrain.isWater(p.x, p.z) ? RIVER_BED : terrain.groundHeight(p.x, p.z);
     const ph = p.y - 2.2 - ground;
     if (ph < 1) continue;
     piers.push(new THREE.Matrix4()
@@ -494,13 +518,13 @@ function strip(line: RailLine, a: number, b: number, dy: number, mat: THREE.Mate
   return mesh;
 }
 
-/** 条件を満たす区間だけの水平な帯 */
+/** 条件を満たす区間だけの水平な帯 (pred(i) は i 番目の点から次の点まで) */
 function partialStrip(line: RailLine, a: number, b: number, dy: number, mat: THREE.Material, pred: (i: number) => boolean): THREE.Mesh {
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   const n = line.pts.length;
   let vi = 0;
   for (let i = 0; i + 1 < n; i++) {
-    if (!pred(i) || !pred(i + 1)) continue;
+    if (!pred(i)) continue;
     for (const k of [i, i + 1]) {
       const p = line.pts[k];
       pos.push(p.x + p.tz * a, p.y + dy, p.z - p.tx * a);
@@ -540,13 +564,13 @@ function vertical(line: RailLine, off: number, y0: number, h: number, mat: THREE
   return mesh;
 }
 
-/** 条件を満たす区間だけの縦板 */
+/** 条件を満たす区間だけの縦板 (pred(i) は i 番目の点から次の点まで) */
 function partialVertical(line: RailLine, off: number, y0: number, h: number, mat: THREE.Material, pred: (i: number) => boolean): THREE.Mesh {
   const pos: number[] = [], idx: number[] = [];
   const n = line.pts.length;
   let vi = 0;
   for (let i = 0; i + 1 < n; i++) {
-    if (!pred(i) || !pred(i + 1)) continue;
+    if (!pred(i)) continue;
     for (const k of [i, i + 1]) {
       const p = line.pts[k];
       pos.push(p.x + p.tz * off, p.y + y0, p.z - p.tx * off);
@@ -572,19 +596,19 @@ function box3(line: RailLine, w: number, yBottom: number, mat: THREE.Material): 
   return g;
 }
 
-/** 盛土の斜面 */
-function skirt(line: RailLine, w: number, terrain: Terrain, emb: number, mat: THREE.Material, pred: (i: number) => boolean = () => true): THREE.Group {
+/** 盛土の斜面。高い所は街の中で裾を広げられないので、ほぼ垂直の擁壁にする (pred(i) は i 番目の点から次の点まで) */
+function skirt(line: RailLine, w: number, terrain: Terrain, mat: THREE.Material, pred: (i: number) => boolean): THREE.Group {
   const g = new THREE.Group();
   const pos: number[] = [], idx: number[] = [];
   const n = line.pts.length;
   let vi = 0;
   for (const side of [1, -1]) {
     for (let i = 0; i + 1 < n; i++) {
-      if (!pred(i) || !pred(i + 1)) continue;
+      if (!pred(i)) continue;
       for (const k of [i, i + 1]) {
         const p = line.pts[k];
         const topX = p.x + p.tz * side * w, topZ = p.z - p.tx * side * w;
-        const footOff = w + emb * 1.5;
+        const footOff = w + Math.min(2.4, Math.max(0, p.y - terrain.groundHeight(topX, topZ)) * 1.5);
         const fx = p.x + p.tz * side * footOff, fz = p.z - p.tx * side * footOff;
         pos.push(topX, p.y - 0.04, topZ);
         pos.push(fx, Math.max(terrain.groundHeight(fx, fz), -1.2), fz);
